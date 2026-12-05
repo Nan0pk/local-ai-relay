@@ -236,6 +236,10 @@ try {
   & node $verifier --manifest $manifest --artifact $artifact --version $Version --platform windows-x64
   if ($LASTEXITCODE -ne 0) { throw 'Release checksum or manifest verification failed.' }
 
+  # A Windows PowerShell child can inherit PowerShell 7 module paths via Node.
+  # Load the archive module belonging to this host, not one from another runtime.
+  $archiveModule = Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Archive\Microsoft.PowerShell.Archive.psd1'
+  Import-Module -Name $archiveModule -Force -ErrorAction Stop
   Expand-Archive -LiteralPath $artifact -DestinationPath $extractRoot
   $setups = @(Get-ChildItem -LiteralPath $extractRoot -Filter 'setup-windows.ps1' -File -Recurse)
   if ($setups.Count -ne 1) { throw 'Verified artifact must contain exactly one setup-windows.ps1.' }

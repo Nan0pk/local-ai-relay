@@ -94,10 +94,16 @@ function run(
   args.push('-InstallRoot', paths.install);
   if (noBrowser) args.push('-NoBrowser');
   args.push(...extra);
+  const childEnv = { ...process.env };
+  for (const key of Object.keys(env)) {
+    for (const inherited of Object.keys(childEnv)) {
+      if (inherited.toLowerCase() === key.toLowerCase()) delete childEnv[inherited];
+    }
+  }
   return spawnSync('powershell.exe', args, {
     encoding: 'utf8',
     env: {
-      ...process.env,
+      ...childEnv,
       ...env,
       PATH: `${paths.bin};${process.env.PATH}`,
       RELAY_GH_LOG: paths.ghLog,
@@ -124,6 +130,24 @@ test('Windows bootstrap installs only an explicit authenticated release', { skip
     line.includes('--repo Nan0pk/local-ai-relay') &&
     line.includes('--signer-workflow Nan0pk/local-ai-relay/.github/workflows/release.yml') &&
     line.includes('--deny-self-hosted-runners')));
+});
+
+test('Windows bootstrap uses its own archive module when the inherited module path is poisoned', { skip: !windows }, async () => {
+  const paths = await fixture('v1.2.3');
+  const moduleRoot = join(paths.root, 'wrong-modules');
+  const moduleDir = join(moduleRoot, 'Microsoft.PowerShell.Archive');
+  await mkdir(moduleDir, { recursive: true });
+  await writeFile(join(moduleDir, 'Microsoft.PowerShell.Archive.psd1'), `@{
+    RootModule = 'Microsoft.PowerShell.Archive.psm1'
+    ModuleVersion = '99.0.0'
+    GUID = 'f63ad1d1-20ea-40a8-af92-d78d28ff1712'
+    FunctionsToExport = @('Expand-Archive')
+  }`);
+  await writeFile(join(moduleDir, 'Microsoft.PowerShell.Archive.psm1'),
+    "function Expand-Archive { throw 'wrong host archive module loaded' }\n");
+  const result = run('v1.2.3', paths, [], { PSModulePath: moduleRoot });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(await readFile(join(paths.install, 'current-version'), 'utf8'), 'v1.2.3');
 });
 
 test('Windows bootstrap fails closed on checksum or attestation failure', { skip: !windows }, async () => {
