@@ -121,13 +121,34 @@ export function registerAuthAndCors(app: FastifyInstance): void {
       });
     }
 
+    // Decide scope on the matched route, not the raw URL: the router decodes
+    // percent-encoding, so '/v1/%63ontrol/...' reaches a control route too.
+    const route = req.routeOptions.url ?? pathname;
+
     if (
       scopedToken?.harnessId === 'browser-extension'
-      && !pathname.startsWith('/v1/control/browser-extension/')
+      && !route.startsWith('/v1/control/browser-extension/')
     ) {
       return reply.code(403).send({
         error: {
           message: 'This browser-extension key is restricted to browser bridge endpoints.',
+          type: 'invalid_request_error',
+          param: null,
+          code: 'insufficient_scope',
+        },
+      });
+    }
+
+    // Harness keys are for inference. Control routes can issue new keys, stop
+    // the relay and rewrite routing, which would outlive revoking the key.
+    if (
+      scopedToken
+      && scopedToken.harnessId !== 'browser-extension'
+      && route.startsWith('/v1/control/')
+    ) {
+      return reply.code(403).send({
+        error: {
+          message: 'This harness key cannot use control endpoints. Use the relay token.',
           type: 'invalid_request_error',
           param: null,
           code: 'insufficient_scope',
@@ -140,7 +161,7 @@ export function registerAuthAndCors(app: FastifyInstance): void {
     // deterministic mock-browser suite fires many requests in quick
     // succession with no real quota behind it, so it is exempt — the same
     // convention base-driver.ts uses for its own timing behavior.
-    if (RATE_LIMITED_PATHS.has(pathname) && process.env.RELAY_MOCK_BROWSER !== 'true') {
+    if (RATE_LIMITED_PATHS.has(route) && process.env.RELAY_MOCK_BROWSER !== 'true') {
       const rateLimitKey = scopedToken?.harnessId ?? 'primary';
       const check = inferenceRateLimiter.isAllowed(rateLimitKey);
       if (!check.allowed) {
