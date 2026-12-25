@@ -213,7 +213,8 @@ the lockfile is unchanged.
 ## Privacy and current proof
 
 - The API binds to `127.0.0.1` by default and requires authentication.
-- Extension keys and harness keys are scoped and revocable.
+- Extension keys and harness keys are scoped and revocable. Harness keys cannot use
+  the control endpoints; those need the relay token.
 - Provider passwords and cookies are never copied into relay configuration.
 - Diagnostics stay local and may contain page content; disable screenshots with
   `RELAY_DIAGNOSTICS=0`.

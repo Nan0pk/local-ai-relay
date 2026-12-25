@@ -110,3 +110,34 @@ test('control overview is authenticated and exposes relay, provider, routing, br
     else process.env.RELAY_API_TOKEN = previous;
   }
 });
+
+test('harness keys can run inference but cannot reach the control plane', async () => {
+  const previous = process.env.RELAY_API_TOKEN;
+  process.env.RELAY_API_TOKEN = 'control-test-token';
+  const app = buildApp({
+    host: '127.0.0.1',
+    port: 8787,
+    logLevel: 'silent',
+    defaultModel: 'mock-gpt-4o-mini',
+  });
+  try {
+    const { token } = await harnessTokens.issue('generic');
+    const headers = { authorization: `Bearer ${token}` };
+    assert.equal((await app.inject({ method: 'GET', url: '/v1/models', headers })).statusCode, 200);
+    for (const [method, url] of [
+      ['GET', '/v1/control/overview'],
+      ['POST', '/v1/control/browser-pair'], // would mint a key that survives revoking this one
+      ['POST', '/v1/control/browser-extension/register'],
+      ['GET', '/v1/%63ontrol/routing'], // the router decodes this to a control route
+    ] as const) {
+      const response = await app.inject({ method, url, headers });
+      assert.equal(response.statusCode, 403, `${method} ${url}`);
+      assert.equal(response.json().error.code, 'insufficient_scope');
+    }
+  } finally {
+    await app.close();
+    await harnessTokens.revokeHarness('generic');
+    if (previous === undefined) delete process.env.RELAY_API_TOKEN;
+    else process.env.RELAY_API_TOKEN = previous;
+  }
+});
